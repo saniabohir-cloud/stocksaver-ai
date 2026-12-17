@@ -306,6 +306,35 @@ if uploaded:
 
 st.divider()
 
+# SEARCH PRODUCTS
+st.header("🔍 Search Products")
+
+search_query = st.text_input(
+    "Search by product name or category",
+    placeholder="Example: Milk or Dairy"
+)
+
+df = load_products()
+
+if search_query.strip():
+    search_results = df[
+        df["name"].str.contains(search_query, case=False, na=False) |
+        df["category"].str.contains(search_query, case=False, na=False)
+    ]
+else:
+    search_results = df
+
+if search_results.empty:
+    st.info("No matching products found.")
+else:
+    st.dataframe(
+        search_results,
+        use_container_width=True,
+        hide_index=True
+    )
+
+st.divider()
+
 # INVENTORY
 st.header("📊 Supermarket Inventory")
 
