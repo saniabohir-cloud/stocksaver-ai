@@ -13,7 +13,19 @@ st.set_page_config(
 
 # DATABASE
 conn = sqlite3.connect("stocksaver.db", check_same_thread=False)
+conn.execute("""
+CREATE TABLE IF NOT EXISTS batches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_id INTEGER NOT NULL,
+    batch_number TEXT,
+    quantity INTEGER NOT NULL,
+    expiry_date DATE,
+    received_date DATE DEFAULT CURRENT_DATE,
+    FOREIGN KEY (product_id) REFERENCES products(id)
+)
+""")
 
+conn.commit()
 conn.execute("""
 CREATE TABLE IF NOT EXISTS products (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
