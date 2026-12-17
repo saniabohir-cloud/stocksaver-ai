@@ -346,7 +346,55 @@ else:
     )
 
 st.divider()
+# BATCH TRACKING
+st.header("📦 Batch Tracking")
 
+products_df = load_products()
+
+if not products_df.empty:
+
+    product_options = {
+        f"{row['name']} (ID: {row['id']})": row['id']
+        for _, row in products_df.iterrows()
+    }
+
+    selected_product = st.selectbox(
+        "Select Product",
+        list(product_options.keys())
+    )
+
+    batch_number = st.text_input("Batch Number")
+
+    batch_quantity = st.number_input(
+        "Batch Quantity",
+        min_value=1,
+        step=1
+    )
+
+    batch_expiry = st.date_input("Batch Expiry Date")
+
+    if st.button("Add Batch"):
+
+        conn.execute("""
+            INSERT INTO batches
+            (product_id, batch_number, quantity, expiry_date)
+            VALUES (?, ?, ?, ?)
+        """, (
+            product_options[selected_product],
+            batch_number,
+            batch_quantity,
+            batch_expiry
+        ))
+
+        conn.commit()
+
+        st.success("Batch added successfully!")
+        st.rerun()
+
+else:
+    st.info("Add a product first to start batch tracking.")
+
+st.divider()
 # INVENTORY
 st.header("📊 Supermarket Inventory")
 
