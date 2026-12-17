@@ -1,4 +1,5 @@
 
+
 import streamlit as st
 import pandas as pd
 import sqlite3
@@ -26,8 +27,10 @@ CREATE TABLE IF NOT EXISTS products (
 """)
 conn.commit()
 
+
 def load_products():
     return pd.read_sql_query("SELECT * FROM products", conn)
+
 
 def save_product(name, category, quantity, reorder, price, expiry):
     conn.execute("""
@@ -42,6 +45,24 @@ def save_product(name, category, quantity, reorder, price, expiry):
     expiry_date=excluded.expiry_date
     """, (name, category, quantity, reorder, price, str(expiry)))
     conn.commit()
+
+
+def update_product(product_id, name, category, quantity,
+                   reorder, price, expiry):
+    conn.execute("""
+    UPDATE products
+    SET name=?, category=?, quantity=?,
+        reorder_level=?, price=?, expiry_date=?
+    WHERE id=?
+    """, (name, category, quantity, reorder, price,
+          str(expiry), product_id))
+    conn.commit()
+
+
+def delete_product(product_id):
+    conn.execute("DELETE FROM products WHERE id=?", (product_id,))
+    conn.commit()
+
 
 # HEADER
 st.title("📦 StockSaver AI")
@@ -73,13 +94,16 @@ st.divider()
 # ADD PRODUCT
 st.header("➕ Add Product")
 
+categories = [
+    "Dairy", "Beverages", "Bakery",
+    "Fruits & Vegetables", "Grocery",
+    "Frozen Food", "Other"
+]
+
 with st.form("product_form"):
     name = st.text_input("Product Name")
-    category = st.selectbox(
-        "Category",
-        ["Dairy", "Beverages", "Bakery", "Fruits & Vegetables",
-         "Grocery", "Frozen Food", "Other"]
-    )
+
+    category = st.selectbox("Category", categories)
 
     col1, col2, col3 = st.columns(3)
 
@@ -92,17 +116,156 @@ with st.form("product_form"):
     with col3:
         price = st.number_input("Unit Price (PKR)", min_value=0.0)
 
-    expiry = st.date_input("Expiry Date", value=date.today() + timedelta(days=30))
+    expiry = st.date_input(
+        "Expiry Date",
+        value=date.today() + timedelta(days=30)
+    )
 
     submitted = st.form_submit_button("Save Product")
 
     if submitted:
         if name.strip():
-            save_product(name.strip(), category, quantity, reorder, price, expiry)
-            st.success("Product saved successfully!")
-            st.rerun()
+            try:
+                save_product(
+                    name.strip(), category, quantity,
+                    reorder, price, expiry
+                )
+                st.success("Product saved successfully!")
+                st.rerun()
+            except sqlite3.Error as e:
+                st.error(f"Could not save product: {e}")
         else:
             st.error("Please enter a product name.")
+
+st.divider()
+
+# EDIT PRODUCT
+st.header("✏️ Edit Product")
+
+df = load_products()
+
+if not df.empty:
+    product_ids = df["id"].tolist()
+    product_names = dict(zip(df["id"], df["name"]))
+
+    selected_id = st.selectbox(
+        "Select a product to edit",
+        product_ids,
+        format_func=lambda x: product_names[x],
+        key="edit_product"
+    )
+
+    selected = df[df["id"] == selected_id].iloc[0]
+
+    with st.form("edit_form"):
+        new_name = st.text_input(
+            "Product Name",
+            value=str(selected["name"])
+        )
+
+        current_category = str(selected["category"])
+        category_options = categories.copy()
+
+        if current_category not in category_options:
+            category_options.append(current_category)
+
+        new_category = st.selectbox(
+            "Category",
+            category_options,
+            index=category_options.index(current_category)
+        )
+
+        col1, col2, col3 = st.columns(3)
+
+        with col1:
+            new_quantity = st.number_input(
+                "Quantity",
+                min_value=0,
+                value=int(selected["quantity"]),
+                step=1
+            )
+
+        with col2:
+            new_reorder = st.number_input(
+                "Minimum Stock Level",
+                min_value=0,
+                value=int(selected["reorder_level"]),
+                step=1
+            )
+
+        with col3:
+            new_price = st.number_input(
+                "Unit Price (PKR)",
+                min_value=0.0,
+                value=float(selected["price"])
+            )
+
+        try:
+            current_expiry = date.fromisoformat(
+                str(selected["expiry_date"])
+            )
+        except ValueError:
+            current_expiry = date.today()
+
+        new_expiry = st.date_input(
+            "Expiry Date",
+            value=current_expiry
+        )
+
+        update_button = st.form_submit_button("Update Product")
+
+        if update_button:
+            if new_name.strip():
+                try:
+                    update_product(
+                        selected_id,
+                        new_name.strip(),
+                        new_category,
+                        new_quantity,
+                        new_reorder,
+                        new_price,
+                        new_expiry
+                    )
+                    st.success("Product updated successfully!")
+                    st.rerun()
+                except sqlite3.IntegrityError:
+                    st.error("Another product already uses this name.")
+            else:
+                st.error("Product name cannot be empty.")
+else:
+    st.info("Add a product before using the edit feature.")
+
+st.divider()
+
+# DELETE PRODUCT
+st.header("🗑️ Delete Product")
+
+df = load_products()
+
+if not df.empty:
+    delete_ids = df["id"].tolist()
+    delete_names = dict(zip(df["id"], df["name"]))
+
+    selected_delete_id = st.selectbox(
+        "Select a product to delete",
+        delete_ids,
+        format_func=lambda x: delete_names[x],
+        key="delete_product"
+    )
+
+    confirm_delete = st.checkbox(
+        "I confirm that I want to permanently delete this product."
+    )
+
+    if st.button("Delete Selected Product", type="primary"):
+        if confirm_delete:
+            delete_product(selected_delete_id)
+            st.success("Product deleted successfully!")
+            st.rerun()
+        else:
+            st.warning("Please confirm before deleting.")
+else:
+    st.info("There are no products to delete.")
 
 st.divider()
 
@@ -116,6 +279,7 @@ if uploaded:
     if st.button("Import Inventory"):
         try:
             data = pd.read_csv(uploaded)
+
             required = [
                 "name", "category", "quantity",
                 "reorder_level", "price", "expiry_date"
@@ -126,7 +290,7 @@ if uploaded:
             else:
                 for _, row in data.iterrows():
                     save_product(
-                        str(row["name"]),
+                        str(row["name"]).strip(),
                         str(row["category"]),
                         int(row["quantity"]),
                         int(row["reorder_level"]),
@@ -160,7 +324,9 @@ if not df.empty:
         st.dataframe(alerts, use_container_width=True, hide_index=True)
 
     st.subheader("⏳ Expiry Alerts")
+
     dates = pd.to_datetime(df["expiry_date"], errors="coerce")
+
     expiring_products = df[
         (dates >= pd.Timestamp(date.today())) &
         (dates <= pd.Timestamp(date.today() + timedelta(days=7)))
@@ -170,11 +336,12 @@ if not df.empty:
         st.success("No products expiring within 7 days.")
     else:
         st.warning("Products approaching expiry!")
-        st.dataframe(expiring_products, use_container_width=True)
-
+        st.dataframe(
+            expiring_products,
+            use_container_width=True,
+            hide_index=True
+        )
 else:
     st.info("No products yet. Add a product or upload your inventory CSV.")
 
 st.caption("StockSaver AI | Supermarket Inventory Assistant")
-
-
